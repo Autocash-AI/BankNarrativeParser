@@ -3,7 +3,7 @@ from typing import Any, Dict, Optional
 from banknarrativeparser.util import norm2
 from banknarrativeparser.extraction.infer_counterparty import infer_counterparty
 from banknarrativeparser.extraction.clean import getEntity
-from banknarrativeparser.extraction.bank_rules import BANK_RULES, bank_of, direction_of, derive_bank_counterparty
+from banknarrativeparser.extraction.bank_rules import BANK_RULES, BEFORE_GENERIC_FIELDS, bank_of, direction_of, derive_bank_counterparty
 from banknarrativeparser.extraction.phasewell_rules import derive_phasewell_counterparty
 
 PHASEWELL_TENANTS = {"phasewell", "pswl"}
@@ -62,6 +62,17 @@ def _finalize(payer, payee, amount, narrative, reason):
         "counterparty": infer_counterparty(payer, payee, amount, narrative),
         "amount": amount,
         "reason": reason,
+    }
+
+
+def _bank_result(name, rule_no, direction, amount):
+    """Result of a bank-specific rule. Name is taken as is: no entity cleanup."""
+    return {
+        "payer": name if direction == "credit" else None,
+        "payee": name if direction == "debit" else None,
+        "counterparty": name,
+        "amount": amount,
+        "reason": f"Bank rule {rule_no} ({BANK_RULES[rule_no]})",
     }
 
 
@@ -169,6 +180,14 @@ def extract_payor_payee(
 
                 return _finalize(None, ctpty, amount, narrative, "Inferred Counterparty from PIX Debit text")
 
+    # Bank-specific narrative rules (extraction/bank_rules.py). Most run at Rule 6b, lowest priority. The ones in BEFORE_GENERIC_FIELDS
+    # run here (Rule 5b), before Rule 6, because the generic field would be wrong for that bank.
+    bank_code = bank_of(bank)
+    bank_direction = direction_of(amount, direction)
+    bank_name, bank_rule_no = derive_bank_counterparty(bank_code, bank_direction, narrative or "", bai_description) if bank_code else (None, None)
+    if bank_name and bank_rule_no in BEFORE_GENERIC_FIELDS:
+        return _bank_result(bank_name, bank_rule_no, bank_direction, amount)
+
     # Rule 6: Generic counterparty fields
     ctpty = None
     ctpty_key = None
@@ -190,18 +209,8 @@ def extract_payor_payee(
         return _finalize(None, ctpty, amount, narrative, reason_base)
 
     # Rule 6b: Bank-specific narrative rules, lowest priority: only when no rule above found a name (PNC, US Bank, KeyBank, fixed names). Name is taken as is: no entity cleanup.
-    bank_code = bank_of(bank)
-    if bank_code:
-        direction = direction_of(amount, direction)
-        name, rule_no = derive_bank_counterparty(bank_code, direction, narrative or "", bai_description)
-        if name:
-            return {
-                "payer": name if direction == "credit" else None,
-                "payee": name if direction == "debit" else None,
-                "counterparty": name,
-                "amount": amount,
-                "reason": f"Bank rule {rule_no} ({BANK_RULES[rule_no]})",
-            }
+    if bank_name:
+        return _bank_result(bank_name, bank_rule_no, bank_direction, amount)
 
     # Rule 6c: tenant-specific regex rules (Phasewell), run last: only when no generic rule above found a name. The first matching Phasewell rule decides.
     if tenant and tenant.lower() in PHASEWELL_TENANTS:
