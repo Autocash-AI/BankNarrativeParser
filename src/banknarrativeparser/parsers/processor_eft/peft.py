@@ -1,5 +1,7 @@
 import re
 
+from banknarrativeparser.util import is_generic_entity
+
 # NORMALIZATION
 def normalize_narrative(line: str) -> str:
     if not line:
@@ -43,6 +45,9 @@ _BANK_NAME_PATTERNS = [
     r"TD\s+BANK"
 ]
 _BANK_NAME_RE = re.compile(r"^(?:" + r"|".join(_BANK_NAME_PATTERNS) + r")\b")
+
+# Chase online bill pay: "ONLINE PAYMENT 19485268930 TO ALPHASCRIP INCORPORATED 01/05" - the payee follows TO.
+_ONLINE_PAYMENT_TO_RE = re.compile(r"^ONLINE PAYMENT \d+ TO (?P<name>.+?)(?: \d{2}/\d{2})?$")
 
 
 
@@ -98,11 +103,15 @@ def parse_processor_eft(line: str) -> dict:
 
     ref_block = m.group("refs") or ""
     refs = [r for r in re.split(r"[\s,]+", ref_block) if r]
+    entity = m.group("proc").strip()
+    payee = _ONLINE_PAYMENT_TO_RE.match(norm)
+    if payee:
+        entity = payee.group("name").strip()
 
     return {
         "RAW": line,
         "TRANS_TYPE": "PROCESSOR_EFT",
-        "ENTITY": m.group("proc").strip(),
+        "ENTITY": None if is_generic_entity(entity) else entity,
         "PROCESSOR_CODE": m.group("code"),
         "BATCH_ID": m.group("batch"),
         "DATE": m.group("date") or m.group("date_dash"),
