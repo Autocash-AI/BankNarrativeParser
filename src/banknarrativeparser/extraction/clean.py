@@ -44,7 +44,7 @@ def getEntity(text):
         return None
 
     # light normalization1 - split some delims
-    for delim in ["*", "-"]:
+    for delim in ["*", "-", "\\"]:
         text = text.replace(delim, " ")
     text = re.sub(r"\s+", " ", text).strip()
 
@@ -56,7 +56,12 @@ def getEntity(text):
         if any(c.isdigit() for c in t) and not any(c.isalpha() for c in t):
              start_idx += 1
         elif len(re.findall(r"\d", t)) > 4:
-             start_idx += 1
+            # "30036CURATIVE IN": an id glued to the name - keep the name, not just "IN"
+            glued = re.fullmatch(r"\d{5,}([A-Za-z]{3,})", t)
+            if glued:
+                tokens[start_idx] = glued.group(1)
+                break
+            start_idx += 1
         else:
             break
 

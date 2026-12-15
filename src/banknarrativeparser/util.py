@@ -12,6 +12,22 @@ def norm2(v):
     s = re.sub(r"\s+", " ", s)
     return s if s else None
 
+# A parser that reads "<words> <code>" or "<word> <refs>" as "<party> <ref>" turns bank-generated text such as "SERVICE CHARGE",
+# "INTEREST PAYMENT", "ZBA CREDIT" or "ONLINE XFER TRANSFER TO" into a party name. A name made only of these words is not a counterparty.
+GENERIC_ENTITY_WORDS = frozenset("""
+    SERVICE SERVICES SVC SVCS CHARGE CHARGES CHG FEE FEES MONTHLY MAINTENANCE MAINT ANALYSIS OVERDRAFT OD
+    ACCOUNT ACCT ACT DDA TRANSFER TRANSFERS TRANSFR TRSF XFER TFR SWEEP ZBA BOOK INTERNAL ONLINE TO FROM FR ON IN OUT
+    INCOMING OUTGOING AUTOMATIC AUTO CREDIT CREDITS DEBIT DEBITS CHECK CHECKS CHK PAID REGULAR NO NUMBER
+    DEPOSIT DEPOSITS DEP ITEM ITEMS RETURN RETURNED MISCELLANEOUS MISC INTEREST INTRST ADJUSTMENT ADJ REVERSAL CORRECTION
+    BANK SYSTEM WIRE PAYMENT PYMNT PMT THANK
+""".split())
+
+
+def is_generic_entity(name: Optional[str]) -> bool:
+    words = re.findall(r"[A-Z]+", (name or "").upper())
+    return bool(words) and all(w in GENERIC_ENTITY_WORDS for w in words)
+
+
 # This one is for aliasing.
 def normalize(text: str) -> str:
     if not text: return ""

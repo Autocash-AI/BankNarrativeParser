@@ -1,6 +1,6 @@
 import re
 from typing import Any, Dict, Optional
-from banknarrativeparser.util import norm2
+from banknarrativeparser.util import is_generic_entity, norm2
 from banknarrativeparser.extraction.infer_counterparty import infer_counterparty
 from banknarrativeparser.extraction.clean import getEntity
 from banknarrativeparser.extraction.bank_rules import BANK_RULES, BEFORE_GENERIC_FIELDS, bank_of, direction_of, derive_bank_counterparty
@@ -188,14 +188,33 @@ def extract_payor_payee(
     if bank_name and bank_rule_no in BEFORE_GENERIC_FIELDS:
         return _bank_result(bank_name, bank_rule_no, bank_direction, amount)
 
-    # Rule 6: Generic counterparty fields
+    # Phasewell rules are matched once here. A rule that finds no outside party (fee, internal transfer, check, deposit, ...)
+    # decides now (Rule 5c), before Rule 6, or the generic field would name the bank text itself: "SERVICE CHARGE" -> "SERVICE".
+    # Rules that do find a name still run last (Rule 6c).
+    pw_result = None
+    if tenant and tenant.lower() in PHASEWELL_TENANTS:
+        pw_direction = direction_of(amount, direction)
+        name, rule_id, kind = derive_phasewell_counterparty(bank, pw_direction, narrative or "")
+        if rule_id:
+            pw_result = {
+                "payer": name if pw_direction == "credit" else None,
+                "payee": name if pw_direction == "debit" else None,
+                "counterparty": name,
+                "amount": amount,
+                "reason": f"Phasewell rule {rule_id} ({kind})" + ("" if name else ", no outside counterparty"),
+            }
+            if not name:
+                return pw_result
+
+    # Rule 6: Generic counterparty fields. A value that is only bank words ("INTEREST", "MISC", "OUTGOING") or an account
+    # number (own-account transfer: "FUNDS TRANSFER TO ACCT 8147295866") names no outside party: skip it.
     ctpty = None
     ctpty_key = None
     for k in COUNTERPARTY_KEYS:
         if k in data:
-            ctpty = norm2(data[k])
-            if ctpty:
-                ctpty_key = k
+            v = norm2(data[k])
+            if v and not is_generic_entity(v) and not is_account_like(v):
+                ctpty, ctpty_key = v, k
                 break
 
     if ctpty:
@@ -212,18 +231,9 @@ def extract_payor_payee(
     if bank_name:
         return _bank_result(bank_name, bank_rule_no, bank_direction, amount)
 
-    # Rule 6c: tenant-specific regex rules (Phasewell), run last: only when no generic rule above found a name. The first matching Phasewell rule decides.
-    if tenant and tenant.lower() in PHASEWELL_TENANTS:
-        pw_direction = direction_of(amount, direction)
-        name, rule_id, kind = derive_phasewell_counterparty(bank, pw_direction, narrative or "")
-        if rule_id:
-            return {
-                "payer": name if pw_direction == "credit" else None,
-                "payee": name if pw_direction == "debit" else None,
-                "counterparty": name,
-                "amount": amount,
-                "reason": f"Phasewell rule {rule_id} ({kind})" + ("" if name else ", no outside counterparty"),
-            }
+    # Rule 6c: tenant-specific regex rules (Phasewell) that found a name, run last: only when no generic rule above found one.
+    if pw_result:
+        return pw_result
 
     # Rule 7: Amount-only inference
     if amount is not None:
