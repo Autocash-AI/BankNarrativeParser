@@ -1,5 +1,6 @@
 from banknarrativeparser.route import route_to_parser
 from banknarrativeparser.extraction.extract_payer_payee import extract_payor_payee
+from banknarrativeparser.extraction.pssi_rules import PSSI_TENANTS, apply_pssi_rules, derive_pssi_counterparty
 from banknarrativeparser.util import normalize_spaces
 from typing import Optional
 
@@ -42,7 +43,9 @@ class BankNarrativeParser:
             direction: 'credit' or 'debit' (optional), defaults to the sign of the amount.
             bai_description: The BAI code description (optional), used by the KeyBank rules.
             tenant: 'phasewell' (or 'pswl') to run Phasewell's own regex rules last, after the generic rules (extraction/phasewell_rules.py). With it, `bank`
-                is the account name or bank code (JPMC, BofA, TD, SS, Banco, FB). Default None: generic behaviour.
+                is the account name or bank code (JPMC, BofA, TD, SS, Banco, FB). 'pssi' runs PSSI's own rules first
+                (extraction/pssi_rules.py) and the generic rules only when none matches, then maps PSSI's cut-off ACH names to the
+                names PSSI books them under. Default None: generic behaviour.
 
         Returns:
             A dictionary containing:
@@ -53,18 +56,26 @@ class BankNarrativeParser:
             The 'amount' field is excluded from the return value.
         """
         
-        parsed_result, parser_type = route_to_parser(narrative)
-        
-        extraction_result = extract_payor_payee(
-            parsed=parsed_result,
-            amount=amount,
-            narrative=narrative,
-            bank=bank,
-            direction=direction,
-            bai_description=bai_description,
-            tenant=tenant,
-        )
-        
+        # Tenant rules first: the generic rules run only when none of them matches.
+        extraction_result = None
+        if tenant and tenant.lower() in PSSI_TENANTS:
+            extraction_result = derive_pssi_counterparty(narrative, amount, direction)
+
+        if extraction_result is None:
+            parsed_result, parser_type = route_to_parser(narrative)
+            extraction_result = extract_payor_payee(
+                parsed=parsed_result,
+                amount=amount,
+                narrative=narrative,
+                bank=bank,
+                direction=direction,
+                bai_description=bai_description,
+                tenant=tenant,
+            )
+
+        if tenant and tenant.lower() in PSSI_TENANTS:
+            extraction_result = apply_pssi_rules(extraction_result, narrative)
+
         # Removeing amount from result
         if "amount" in extraction_result:
             del extraction_result["amount"]

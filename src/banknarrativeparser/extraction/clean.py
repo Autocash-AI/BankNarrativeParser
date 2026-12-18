@@ -53,6 +53,8 @@ def getEntity(text):
     start_idx = 0
     while start_idx < len(tokens):
         t = tokens[start_idx]
+        if re.fullmatch(r"\d{1,2}", t) and start_idx + 1 < len(tokens):
+            break  # a short number is part of the name: "4 RIVERS EQUIPMENT", "3-C VALVE", "2 STONE INDUSTRIES"
         if any(c.isdigit() for c in t) and not any(c.isalpha() for c in t):
              start_idx += 1
         elif len(re.findall(r"\d", t)) > 4:
@@ -85,7 +87,7 @@ def getEntity(text):
     
     # 1. ORG via legal suffix (end-anchored)
     # We look for the last token that is a legal suffix
-    for i in range(len(tokens) - 1, -1, -1):
+    for i in range(len(tokens) - 1, 0, -1):  # not the first word: "CO GOV" is not a name ending in CO
         if tokens[i].upper().strip(".,") in LEGAL_SUFFIXES:
             # Found a suffix, now collect tokens to the left until we hit noise
             name_parts = []
@@ -133,8 +135,8 @@ def getEntity(text):
     
     # 4. Final Fallback: just return the cleaned tokens, stripping long numbers from start/end
     final_tokens = []
-    for t in tokens:
-        if not is_garbage_token(t):
+    for i, t in enumerate(tokens):
+        if not is_garbage_token(t) or (i == 0 and re.fullmatch(r"\d{1,2}", t)):  # kept above: "3 C VALVE"
             final_tokens.append(t)
     
     if len(final_tokens) >= 1:

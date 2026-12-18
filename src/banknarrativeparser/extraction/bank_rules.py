@@ -50,7 +50,8 @@ BANK_RULES = {
 
 # Rules that run before the generic counterparty fields (Rule 6 in extract_payor_payee), because the field they would lose to is
 # wrong for that bank: PWST funds transfers parse "TO DEP XXXX8352" as TO_ACCOUNT, which is our own account, not the counterparty.
-BEFORE_GENERIC_FIELDS = {15}
+# Fixed names (12) too: the generic ENTITY field reads "PNC MERCHANT DEPOSIT 3733..." as the party "PNC".
+BEFORE_GENERIC_FIELDS = {12, 15}
 
 # account code prefix -> bank code, for accounts given by code (PWST-19804) instead of by name
 ACCOUNT_CODE_BANKS = {"PWST": "PWST", "PCPRM": "PWST"}
@@ -114,7 +115,8 @@ def bank_of(account_name: Optional[str]) -> Optional[str]:
 def direction_of(amount: Optional[float], direction: Optional[str] = None) -> Optional[str]:
     """'credit' or 'debit', from an explicit direction or else the sign of the amount."""
     if direction:
-        return direction.lower()
+        d = direction.strip().lower()
+        return {"c": "credit", "cr": "credit", "d": "debit", "dr": "debit"}.get(d, d)  # exports give C / D
     if amount is None:
         return None
     return "credit" if amount > 0 else "debit" if amount < 0 else None
