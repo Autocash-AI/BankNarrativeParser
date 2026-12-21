@@ -47,15 +47,22 @@ ALIASES = [(re.compile(rx, re.I), name) for rx, name in [
     (r"^AVALARA", "Avalara, Inc."),
     (r"^MOUNTRAIL WILLIA", "MWEC"),
     (r"^CHEVRON\b", "Chevron"),
+    (r"^WEX HEALTH", "WEX Health"),
 ]]
 
-# A payer whose bank sends "OPERATING ACCOUN" as Comp Name (A&B Valve): the payer's name is in Desc.
-_OPERATING_ACCOUNT = re.compile(r"\bDESC:\s*(.+?)\s+COMP NAME:\s*OPERATING ACCOUN\b", re.I)
+# (pattern, reason): group 1 is the party's name. The first match wins.
+_RULES = [(re.compile(rx, re.I), reason) for rx, reason in [
+    # A payer whose bank sends "OPERATING ACCOUN" as Comp Name (A&B Valve): the payer's name is in Desc.
+    (r"\bDESC:\s*(.+?)\s+COMP NAME:\s*OPERATING ACCOUN\b", "Comp Name is OPERATING ACCOUN, party name taken from Desc"),
+    # The Bancorp (BANCORPSV) only processes the debit, e.g. for WEX Health: the party is in Cust Name ("WEX HEALTH DBI").
+    (r"\bCOMP NAME:\s*BANCORPSV\b.*?\bCUST NAME:\s*(.+?)\s+DATE:",
+     "Comp Name is processor BANCORPSV, party name taken from Cust Name"),
+]]
 
 
 def derive_pssi_counterparty(narrative: str, amount: Optional[float] = None, direction: Optional[str] = None) -> Optional[dict]:
     """The result for a narrative a PSSI rule matches, or None to fall back to the generic rules."""
-    m = _OPERATING_ACCOUNT.search(narrative or "")
+    m, reason = next(((m, r) for rx, r in _RULES if (m := rx.search(narrative or ""))), (None, None))
     if not m:
         return None
     name = m.group(1).strip()
@@ -65,7 +72,7 @@ def derive_pssi_counterparty(narrative: str, amount: Optional[float] = None, dir
         "payee": name if debit else None,
         "counterparty": name,
         "amount": amount,
-        "reason": "PSSI rule: Comp Name is OPERATING ACCOUN, party name taken from Desc",
+        "reason": f"PSSI rule: {reason}",
     }
 
 
