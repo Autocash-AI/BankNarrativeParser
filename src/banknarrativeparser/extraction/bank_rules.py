@@ -16,7 +16,7 @@ from typing import Optional, Tuple
 #   KeyBank  9  ACH credit                  first 16 characters of the narrative
 #            10 Incoming wire               "ORG="
 #            11 Outgoing wire               "BNF="
-#   Fixed    12 PNC Merchant, FDMS settlement, PNC loan payments and analysis fees -> FIXED_NAMES below.
+#   Fixed    12 PNC merchant lines (deposit, discount, fee, ...) -> PNC, FDMS settlement, PNC loan payments and analysis fees -> FIXED_NAMES below.
 #   PWST     13 RMR remittance (column export) name before "<nnn>_<id> [ref] RMR*IV*"
 #            14 ACH with trace (column export) name before "ACH <6 digits> <trace>"
 #            15 Funds transfer / cash sweep     name after FROM, glued back where the bank wrapped it ("VISIO N" -> VISION)
@@ -24,7 +24,7 @@ from typing import Optional, Tuple
 
 # Fixed counterparty names: (bank or None for any, narrative pattern, name). First match wins, before the rules.
 FIXED_NAMES = [
-    ("PNC", r"^PNC MERCHANT (DEPOSIT|DISCOUNT|CHARGEBACK|ADJUSTMENT)", "PNC Merchant"),
+    (None, r"^PNC MERCHANT\b", "PNC"),  # PNC MERCHANT DEPOSIT/DISCOUNT/FEE/INTERCHNG/... 3733...: the bank is the party
     (None, r"\bFDMS\b", "FDMS"),
     ("PNC", r"^PNC BANK-? ?NJ (LOAN|FEE) PMTS", "PNC Loan"),
     ("PNC", r"ACCOUNT ANALYSIS|ANALYSIS (SERV|CHARGE|FEE)", "PNC Analysis Fee"),
