@@ -53,7 +53,8 @@ def ach_return_parser(narr: str):
     if not t:
         return None
 
-    if not ACH_RETURN_RE.search(t):
+    # Only the bank's own text: the ADDENDA is the payer's free text ("REF*ACH RETURN INV-1-9900955" is a payment, not a return).
+    if not ACH_RETURN_RE.search(re.split(r"\bADDENDA\s*:", t, maxsplit=1, flags=re.I)[0]):
         return None
 
     out = {
@@ -157,6 +158,11 @@ def ach_parser_v2(v1_output: dict):
 
 def ach_parser_v1(narr: str):
     marks = find_keys(narr, KEYS)
+    # A narrative that writes its keys with a colon ("Comp Name: INVOICE CLOUD") writes every key that way: a key word without
+    # one is part of a value, not a new field.
+    with_colon = {i: k for i, k in marks.items() if narr[i + len(k):].lstrip().startswith(":")}
+    if with_colon:
+        marks = with_colon
 
     idx = [0] + list(marks.keys()) + [len(narr)]
     out = {}

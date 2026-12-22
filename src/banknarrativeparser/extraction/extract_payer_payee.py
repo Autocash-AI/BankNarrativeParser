@@ -134,6 +134,9 @@ def extract_payor_payee(
     if "ACH" in ach_u and "RECEIVED" in ach_u:
         cust = norm2(data.get("cust name"))
         comp = norm2(data.get("comp name"))
+        # SEC: CIE is a bill-pay entry: COMP NAME is the customer's bank (FROST BANK), the real party is in CUST ID.
+        if re.search(r"\bSEC\s*:?\s*CIE\b", ach_u) and norm2(data.get("cust id")):
+            comp = norm2(data.get("cust id"))
 
         # if cust and comp:
         if "DEBIT" in ach_u:

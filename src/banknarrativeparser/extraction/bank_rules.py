@@ -16,7 +16,7 @@ from typing import Optional, Tuple
 #   KeyBank  9  ACH credit                  first 16 characters of the narrative
 #            10 Incoming wire               "ORG="
 #            11 Outgoing wire               "BNF="
-#   Fixed    12 PNC Merchant, FDMS settlement, PNC loan payments and analysis fees -> FIXED_NAMES below.
+#   Fixed    12 PNC merchant lines (deposit, discount, fee, ...) -> PNC, FDMS settlement, PNC loan payments and analysis fees -> FIXED_NAMES below.
 #   PWST     13 RMR remittance (column export) name before "<nnn>_<id> [ref] RMR*IV*"
 #            14 ACH with trace (column export) name before "ACH <6 digits> <trace>"
 #            15 Funds transfer / cash sweep     name after FROM, glued back where the bank wrapped it ("VISIO N" -> VISION)
@@ -24,7 +24,7 @@ from typing import Optional, Tuple
 
 # Fixed counterparty names: (bank or None for any, narrative pattern, name). First match wins, before the rules.
 FIXED_NAMES = [
-    ("PNC", r"^PNC MERCHANT (DEPOSIT|DISCOUNT|CHARGEBACK|ADJUSTMENT)", "PNC Merchant"),
+    (None, r"^PNC MERCHANT\b", "PNC"),  # PNC MERCHANT DEPOSIT/DISCOUNT/FEE/INTERCHNG/... 3733...: the bank is the party
     (None, r"\bFDMS\b", "FDMS"),
     ("PNC", r"^PNC BANK-? ?NJ (LOAN|FEE) PMTS", "PNC Loan"),
     ("PNC", r"ACCOUNT ANALYSIS|ANALYSIS (SERV|CHARGE|FEE)", "PNC Analysis Fee"),
@@ -50,7 +50,8 @@ BANK_RULES = {
 
 # Rules that run before the generic counterparty fields (Rule 6 in extract_payor_payee), because the field they would lose to is
 # wrong for that bank: PWST funds transfers parse "TO DEP XXXX8352" as TO_ACCOUNT, which is our own account, not the counterparty.
-BEFORE_GENERIC_FIELDS = {15}
+# Fixed names (12) too: the generic ENTITY field reads "PNC MERCHANT DEPOSIT 3733..." as the party "PNC".
+BEFORE_GENERIC_FIELDS = {12, 15}
 
 # account code prefix -> bank code, for accounts given by code (PWST-19804) instead of by name
 ACCOUNT_CODE_BANKS = {"PWST": "PWST", "PCPRM": "PWST"}
@@ -114,7 +115,8 @@ def bank_of(account_name: Optional[str]) -> Optional[str]:
 def direction_of(amount: Optional[float], direction: Optional[str] = None) -> Optional[str]:
     """'credit' or 'debit', from an explicit direction or else the sign of the amount."""
     if direction:
-        return direction.lower()
+        d = direction.strip().lower()
+        return {"c": "credit", "cr": "credit", "d": "debit", "dr": "debit"}.get(d, d)  # exports give C / D
     if amount is None:
         return None
     return "credit" if amount > 0 else "debit" if amount < 0 else None
